@@ -1,0 +1,52 @@
+[project]
+name = "note-explainer"
+version = "0.1.0"
+description = "Turn PDF study notes into a warm, spoken explanation, like a friend walking you through the lecture. Runs 100% locally."
+readme = "README.md"
+requires-python = ">=3.11,<3.13"
+license = "MIT"
+authors = [{ name = "Note Explainer contributors" }]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.32",
+    "python-multipart>=0.0.12",
+    "httpx>=0.27",
+    "pymupdf>=1.25",
+    "pywebview>=5.3",
+    "platformdirs>=4.3",
+    "numpy>=1.26",
+    "soundfile>=0.12",
+    "lameenc>=1.7",
+    "torch>=2.8",
+    "torchaudio>=2.8",
+    "qwen-tts>=0.1.1",
+    "num2words>=0.5.14",
+]
+
+[project.scripts]
+note-explainer = "note_explainer.__main__:main"
+
+[project.gui-scripts]
+note-explainer-gui = "note_explainer.__main__:main"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/note_explainer"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+torchaudio = [{ index = "pytorch-cu128", marker = "sys_platform == 'win32' or sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

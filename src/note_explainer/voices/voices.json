@@ -1,0 +1,74 @@
+[
+  {
+    "id": "giulia",
+    "name": "Giulia",
+    "lang": "it",
+    "gender": "f",
+    "description": "Chiara e riflessiva, come una brava docente",
+    "file": "giulia.wav",
+    "ref_text": "La derivata misura quanto cambia una funzione quando la variabile si sposta di pochissimo. È un'idea semplice, ma ha conseguenze enormi: ci permette di capire dove una curva cresce, dove scende e dove raggiunge un massimo. Vediamola con calma, un passo alla volta."
+  },
+  {
+    "id": "aria",
+    "name": "Aria",
+    "lang": "it",
+    "gender": "n",
+    "description": "Neutra e nitida, stile assistente vocale",
+    "file": "aria.wav",
+    "ref_text": "La derivata misura quanto cambia una funzione quando la variabile si sposta di pochissimo. È un'idea semplice, ma ha conseguenze enormi: ci permette di capire dove una curva cresce, dove scende e dove raggiunge un massimo. Vediamola con calma, un passo alla volta."
+  },
+  {
+    "id": "marco",
+    "name": "Marco",
+    "lang": "it",
+    "gender": "m",
+    "description": "Pacato e rassicurante, ritmo tranquillo",
+    "file": "marco.wav",
+    "ref_text": "La derivata misura quanto cambia una funzione quando la variabile si sposta di pochissimo. È un'idea semplice, ma ha conseguenze enormi: ci permette di capire dove una curva cresce, dove scende e dove raggiunge un massimo. Vediamola con calma, un passo alla volta."
+  },
+  {
+    "id": "paolo",
+    "name": "Paolo",
+    "lang": "it",
+    "gender": "m",
+    "description": "Sobrio e chiaro, come un buon professore",
+    "file": "paolo.wav",
+    "ref_text": "La derivata misura quanto cambia una funzione quando la variabile si sposta di pochissimo. È un'idea semplice, ma ha conseguenze enormi: ci permette di capire dove una curva cresce, dove scende e dove raggiunge un massimo. Vediamola con calma, un passo alla volta."
+  },
+  {
+    "id": "emma",
+    "name": "Emma",
+    "lang": "en",
+    "gender": "f",
+    "description": "Calm and clear, easy to follow",
+    "file": "emma.wav",
+    "ref_text": "The derivative measures how much a function changes when the variable moves by a tiny amount. It's a simple idea, but its consequences are huge: it tells us where a curve rises, where it falls, and where it reaches a maximum. Let's go through it calmly, one step at a time."
+  },
+  {
+    "id": "claire",
+    "name": "Claire",
+    "lang": "en",
+    "gender": "f",
+    "description": "Soft and low, made for long sessions",
+    "file": "claire.wav",
+    "ref_text": "The derivative measures how much a function changes when the variable moves by a tiny amount. It's a simple idea, but its consequences are huge: it tells us where a curve rises, where it falls, and where it reaches a maximum. Let's go through it calmly, one step at a time."
+  },
+  {
+    "id": "james",
+    "name": "James",
+    "lang": "en",
+    "gender": "m",
+    "description": "Calm and reassuring, easy to listen to for hours",
+    "file": "james.wav",
+    "ref_text": "The derivative measures how much a function changes when the variable moves by a tiny amount. It's a simple idea, but its consequences are huge: it tells us where a curve rises, where it falls, and where it reaches a maximum. Let's go through it calmly, one step at a time."
+  },
+  {
+    "id": "daniel",
+    "name": "Daniel",
+    "lang": "en",
+    "gender": "m",
+    "description": "Deep and unhurried, documentary style",
+    "file": "daniel.wav",
+    "ref_text": "The derivative measures how much a function changes when the variable moves by a tiny amount. It's a simple idea, but its consequences are huge: it tells us where a curve rises, where it falls, and where it reaches a maximum. Let's go through it calmly, one step at a time."
+  }
+]
