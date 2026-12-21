@@ -24,7 +24,7 @@ from .llm import Ollama
 from .pdf import extract_pages, inspect_bytes, render_page_png, suggest_skips
 from .prompts import MAX_INSTRUCTIONS
 from .store import Store, summary
-from .tts import list_voices
+from .tts import list_voices, voice_for_language
 from .worker import ACTIVE_STATES, Job, Setup, Worker
 
 store = Store()
@@ -35,6 +35,7 @@ setup = Setup()
 async def lifespan(_app: FastAPI):
     worker.start()
     yield
+    worker.shutdown()  # server stopped (Ctrl+C, app window closed): keep progress, free the GPU
 
 
 app = FastAPI(title="Note Explainer", version=__version__, lifespan=lifespan)
@@ -327,7 +328,11 @@ def cancel_project(pid: str) -> dict[str, bool]:
 @app.post("/api/projects/{pid}/resume")
 def resume_project(pid: str) -> dict[str, Any]:
     project = _project(pid)
-    store.update(pid, lambda p: p.update(status="queued", error=None))
+    def apply(p: dict[str, Any]) -> None:
+        p.update(status="queued", error=None)
+        p.pop("paused", None)
+
+    store.update(pid, apply)
     worker.submit(Job(pid, "full"))
     return summary(project)
 
@@ -369,6 +374,11 @@ def revoice(pid: str, body: VoiceBody) -> dict[str, bool]:
     _project(pid)
 
     def apply(p: dict[str, Any]) -> None:
+        # remember which voice the existing audio has, so an interrupted change can be finished later
+        old = voice_for_language(p["options"].get("voice") or "", p.get("language") or "it")
+        for page in p["pages"]:
+            if page.get("audio") and not page.get("voice") and old is not None:
+                page["voice"] = old.id
         p["options"]["voice"] = body.voice
 
     store.update(pid, apply)

@@ -200,4 +200,7 @@ export const EN: Record<string, string> = {
   "Importa un documento esportato (.zip)": "Import an exported document (.zip)",
   "Esporta (.zip)": "Export (.zip)",
   "Posizione": "Position",
+  "L’app è stata chiusa mentre lavoravo. Quello che era pronto è salvato: riprendi da lì.": "The app was closed while I was working. Everything finished so far is saved: pick up from there.",
+  "Hai interrotto la generazione. Quello che era pronto è salvato: puoi riprendere da lì.": "You stopped the generation. Everything finished so far is saved: you can pick up from there.",
+  "Mi fermo e salvo il lavoro fatto…": "Stopping and saving what’s done…",
 }

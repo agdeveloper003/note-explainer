@@ -145,4 +145,5 @@ def summary(project: Project) -> dict[str, Any]:
         "outlined": bool(project.get("outline")),
         "options": project.get("options", {}),
         "last_position": project.get("last_position"),
+        "paused": project.get("paused"),  # "closed": the app was closed while working
     }

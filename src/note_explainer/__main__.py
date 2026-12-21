@@ -78,7 +78,7 @@ def main() -> None:
             thread.join()
         except KeyboardInterrupt:
             pass
-        return
+        _exit()
 
     import webview
 
@@ -101,7 +101,23 @@ def main() -> None:
 
     app_module.save_dialog = save_dialog
     webview.start(private_mode=False, storage_path=str(data_dir() / "webview"))
-    server.should_exit = True
+    # Window closed: stop the pipeline (progress is already on disk), take every model off the GPU,
+    # then make sure the process really ends, so nothing keeps running in the background.
+    _exit(server, thread)
+
+
+def _exit(server=None, thread=None) -> None:
+    from .app import worker
+
+    try:
+        worker.shutdown()
+    except Exception:  # noqa: BLE001
+        logging.getLogger(__name__).exception("shutdown failed")
+    if server is not None:
+        server.should_exit = True
+        thread.join(5)
+    logging.shutdown()
+    os._exit(0)
 
 
 if __name__ == "__main__":

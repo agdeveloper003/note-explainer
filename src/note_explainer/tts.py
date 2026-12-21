@@ -148,6 +148,10 @@ def download_model(repo_id: str, on_progress: Callable[[float], None]) -> None:
 # ---------------------------------------------------------------------------
 
 
+class Interrupted(Exception):
+    """Raised from inside generation when the job it belongs to was stopped."""
+
+
 class SpeechEngine:
     def __init__(self, model_id: str = TTS_MODEL_ID) -> None:
         self.model_id = model_id
@@ -155,6 +159,9 @@ class SpeechEngine:
         self.sample_rate = 24000
         self._prompts: dict[str, object] = {}
         self._lock = threading.Lock()
+        # Polled before every decoding step, so a stop request lands within a fraction of a second
+        # instead of after the whole batch (which can take a minute).
+        self.should_stop: Callable[[], bool] = lambda: False
 
     @property
     def loaded(self) -> bool:
@@ -178,6 +185,12 @@ class SpeechEngine:
             log.warning("sdpa attention unavailable (%s), falling back to default", exc)
             self.model = Qwen3TTSModel.from_pretrained(self.model_id, **kwargs)
         log.info("TTS loaded in %.1fs", time.time() - t0)
+
+        def check(_module, _args):
+            if self.should_stop():
+                raise Interrupted()
+
+        self.model.model.talker.register_forward_pre_hook(check)
 
     def unload(self) -> None:
         if self.model is None:

@@ -6,7 +6,9 @@ import json
 import logging
 import queue
 import re
+import shutil
 import threading
+import time
 import traceback
 from dataclasses import dataclass
 from typing import Any
@@ -19,7 +21,7 @@ from .llm import Ollama, OllamaError, image_b64
 from .pdf import extract_pages, render_page_png
 from .speech import FOREIGN_SCRIPT, clean_for_speech, expected_seconds, split_sentences
 from .store import Project, Store
-from .tts import SpeechEngine, Voice, download_model, encode_mp3, model_downloaded, silence, voice_for_language
+from .tts import Interrupted, SpeechEngine, Voice, download_model, encode_mp3, model_downloaded, silence, voice_for_language
 from .verify import Verifier, similarity
 
 log = logging.getLogger(__name__)
@@ -30,9 +32,11 @@ PARAGRAPH_GAP = 0.62
 LEAD_IN = 0.2
 MIN_SIMILARITY = 0.8
 NUM_CTX = 20480  # same for every call, so Ollama never reloads the model between them
+IDLE_UNLOAD = 90  # seconds without work before the voice models leave the GPU
+BATCH = 6  # sentences voiced together
 
 
-class Cancelled(Exception):
+class Cancelled(Interrupted):
     pass
 
 
@@ -57,14 +61,39 @@ class Worker:
         self._cancel: set[str] = set()
         self._lock = threading.Lock()
         self.active: dict[str, Any] | None = None
+        self._stopping = False  # the app is closing
+        self._idle_since = time.monotonic()
+        self.engine.should_stop = self._active_stopped
         self._thread = threading.Thread(target=self._loop, name="pipeline", daemon=True)
 
     # -- public API -----------------------------------------------------------
     def start(self) -> None:
         self._thread.start()
-        for project in self.store.list():  # resume work interrupted by a restart
+        # Work cut short by a crash or a forced close: everything done so far is on disk.
+        # Nothing restarts on its own (it would grab the GPU at launch): the user presses Riprendi.
+        for project in self.store.list():
             if project["status"] in ACTIVE_STATES:
-                self.submit(Job(project["id"], "full"))
+                self._pause(project["id"])
+
+    def shutdown(self, timeout: float = 10.0) -> None:
+        """Stop for app exit: the running job stops at the next step, its progress is kept,
+        and every model is taken off the GPU."""
+        with self._lock:
+            self._stopping = True
+            pending = [j.pid for j in self._pending]
+            self._pending.clear()
+            active = self.active["pid"] if self.active else None
+        for pid in {*pending, *([active] if active else [])}:
+            self._pause(pid)
+        self._queue.put(Job("", "stop"))  # wake the loop
+        self._thread.join(timeout)
+        if self._thread.is_alive():
+            log.warning("pipeline did not stop within %.0fs", timeout)
+        try:
+            Ollama(load_settings().ollama_url).unload_all()
+        except Exception:  # noqa: BLE001
+            pass
+        self._unload_voice()
 
     def submit(self, job: Job) -> None:
         with self._lock:
@@ -76,6 +105,8 @@ class Worker:
         with self._lock:
             self._cancel.add(pid)
             self._pending = [j for j in self._pending if j.pid != pid]
+            if self.active and self.active["pid"] == pid:
+                self.active["stopping"] = True
 
     def state(self) -> dict[str, Any]:
         with self._lock:
@@ -86,19 +117,26 @@ class Worker:
 
     # -- loop -----------------------------------------------------------------
     def _loop(self) -> None:
-        while True:
-            job = self._queue.get()
+        while not self._stopping:
+            try:
+                job = self._queue.get(timeout=15)
+            except queue.Empty:
+                if time.monotonic() - self._idle_since > IDLE_UNLOAD:
+                    self._unload_voice()
+                continue
             with self._lock:
-                if job not in self._pending:
+                if self._stopping or job not in self._pending:
                     continue  # cancelled while waiting
                 self._pending.remove(job)
                 self.active = {
-                    "pid": job.pid, "kind": job.kind, "stage": "", "detail": "", "progress": 0.0, "live": "", "page": None
+                    "pid": job.pid, "kind": job.kind, "stage": "", "detail": "", "progress": 0.0, "live": "",
+                    "page": None, "stopping": False,
                 }
             try:
                 self._run(job)
-            except Cancelled:
-                self._set_status(job.pid, "cancelled", None)
+            except Interrupted:
+                if not self._stopping:  # on exit shutdown() already marked it as paused
+                    self._set_status(job.pid, "cancelled", None)
             except KeyError:
                 log.info("project %s was deleted while working on it", job.pid)
             except PipelineError as exc:
@@ -110,6 +148,7 @@ class Worker:
                 with self._lock:
                     self.active = None
                     self._cancel.discard(job.pid)
+                self._idle_since = time.monotonic()
 
     def _run(self, job: Job) -> None:
         try:
@@ -126,9 +165,34 @@ class Worker:
             self._voice(project, [p["index"] for p in project["pages"] if not p.get("skip")])
 
     # -- helpers ----------------------------------------------------------------
-    def _check_cancel(self, pid: str) -> None:
-        if pid in self._cancel:
+    def _active_stopped(self) -> bool:
+        """True once the running job was cancelled, or the app is closing."""
+        with self._lock:
+            return self._stopping or bool(self.active and self.active["pid"] in self._cancel)
+
+    def _check_cancel(self, pid: str | None = None) -> None:
+        if self._stopping or (pid is not None and pid in self._cancel) or self._active_stopped():
             raise Cancelled()
+
+    def _pause(self, pid: str) -> None:
+        """Mark work cut short by closing the app (or a crash) as resumable."""
+
+        def apply(p: Project) -> None:
+            if p["status"] in ACTIVE_STATES:
+                p["status"] = "cancelled"
+                p["error"] = None
+                p["paused"] = "closed"
+
+        try:
+            self.store.update(pid, apply)
+        except KeyError:
+            pass
+
+    def _unload_voice(self) -> None:
+        if self.engine.loaded or self.verifier.loaded:
+            log.info("unloading voice models")
+        self.engine.unload()
+        self.verifier.unload()
 
     def _progress(
         self, stage: str, detail: str, progress: float, live: str | None = None, page: int | None = None
@@ -156,6 +220,7 @@ class Worker:
         def apply(p: Project) -> None:
             p["status"] = status
             p["error"] = error
+            p.pop("paused", None)
 
         try:
             self.store.update(pid, apply)
@@ -192,9 +257,22 @@ class Worker:
             self._set_status(pid, "writing", None)
             project = self._write_all(self.store.load(pid), settings, opts)
 
-        # 3. voice
+        # 3. voice: pages without audio, plus pages whose audio is out of date (script edited or voice
+        # changed by a job that was then interrupted)
         project = self.store.load(pid)
-        todo = [p["index"] for p in project["pages"] if not p.get("audio") and p["script"].strip() and not p.get("skip")]
+        lang = project.get("language") or "it"
+        voice = voice_for_language(opts.get("voice") or settings.voice, lang)
+        todo = [
+            p["index"]
+            for p in project["pages"]
+            if p["script"].strip()
+            and not p.get("skip")
+            and (
+                not p.get("audio")
+                or p.get("status") != "voiced"
+                or (voice is not None and p.get("voice", voice.id) != voice.id)
+            )
+        ]
         self._voice(project, todo)
 
     def _ollama(self, settings) -> Ollama:
@@ -210,6 +288,13 @@ class Worker:
         if not ollama.has_model(model):
             raise PipelineError(f"Il modello {model} non è installato in Ollama. Scaricalo dalle impostazioni.")
         self._free_gpu_for_llm()
+        try:
+            return self._write_pages(project, ollama, model, settings, opts)
+        finally:
+            ollama.unload(model)  # also when stopped or failed: don't leave 8 GB parked on the GPU
+
+    def _write_pages(self, project: Project, ollama: Ollama, model: str, settings, opts: dict[str, Any]) -> Project:
+        pid = project["id"]
         included = [p["index"] for p in project["pages"] if not p.get("skip")]
         texts = [project["pages"][i]["text"] for i in included]
 
@@ -220,6 +305,7 @@ class Worker:
         if not project.get("outline"):
             self._progress("writing", "Capisco di cosa parlano gli appunti", 0.0, live="")
             outline = self._outline(ollama, model, lang, texts, settings)
+            self._check_cancel(pid)
             if opts.get("language", "auto") == "auto" and outline.get("lang") in ("it", "en"):
                 lang = outline["lang"]
 
@@ -246,6 +332,7 @@ class Worker:
             self._check_cancel(pid)
             self._progress("writing", f"Scrivo la spiegazione · pagina {i + 1} ({n + 1} di {total})", n / total, live="", page=i)
             script = self._write_page(ollama, model, project, i, lang, vision, settings)
+            self._check_cancel(pid)  # a stopped stream returns half a page: don't keep it
 
             def apply_script(p: Project, i: int = i, script: str = script) -> None:
                 p["pages"][i]["script"] = script
@@ -253,7 +340,6 @@ class Worker:
 
             project = self.store.update(pid, apply_script)
         self._progress("writing", "Copione pronto", 1.0)
-        ollama.unload(model)
         return project
 
     def _outline(self, ollama: Ollama, model: str, lang: str, texts: list[str], settings) -> dict[str, Any]:
@@ -264,7 +350,9 @@ class Worker:
                 fmt=prompts.OUTLINE_SCHEMA,
                 options={"temperature": 0.2, "num_ctx": NUM_CTX, "num_predict": 1500},
                 think=False,
+                should_stop=self._active_stopped,
             )
+            self._check_cancel()
             data = json.loads(raw)
         except (OllamaError, json.JSONDecodeError) as exc:
             log.warning("outline failed: %s", exc)
@@ -321,7 +409,9 @@ class Worker:
                 options={"temperature": temperature, "top_p": 0.9, "num_ctx": NUM_CTX, "num_predict": 2500},
                 think=bool(settings.think),
                 on_token=self._append_live,
+                should_stop=self._active_stopped,
             )
+            self._check_cancel()
             script = _strip_meta(raw)
             if not FOREIGN_SCRIPT.search(script):
                 break
@@ -341,8 +431,10 @@ class Worker:
         vision = bool(opts.get("use_vision", True)) and "vision" in ollama.capabilities(model)
         self._set_status(pid, "writing", None)
         self._progress("writing", f"Riscrivo la pagina {i + 1}", 0.0, live="", page=i)
-        script = self._write_page(ollama, model, project, i, lang, vision, settings)
-        ollama.unload(model)
+        try:
+            script = self._write_page(ollama, model, project, i, lang, vision, settings)
+        finally:
+            ollama.unload(model)
 
         def apply(p: Project) -> None:
             p["pages"][i]["script"] = script
@@ -363,6 +455,9 @@ class Worker:
         if not model_downloaded(TTS_MODEL_ID):
             raise PipelineError("Il modello vocale non è ancora stato scaricato. Completa la configurazione iniziale.")
         verify = bool(opts.get("verify_audio", settings.verify_audio)) and model_downloaded(ASR_MODEL_ID)
+        if not indices:  # nothing to record: don't load the voice model just to finish
+            self._finish(pid)
+            return
         self._set_status(pid, "speaking", None)
 
         plan = []
@@ -372,6 +467,12 @@ class Worker:
         total = sum(len(s) for _, s in plan) or 1
         done = 0
         self._progress("speaking", "Preparo la voce", 0.0, live="")
+        # the LLM may still be warm from a page rewrite or an interrupted job: never share the GPU with it
+        try:
+            Ollama(settings.ollama_url).unload_all()
+        except Exception:  # noqa: BLE001
+            pass
+        self._check_cancel(pid)
         self.engine.load()
         if verify:
             self.verifier.load()
@@ -379,26 +480,88 @@ class Worker:
         for i, sentences in plan:
             self._check_cancel(pid)
             label = f"Registro la pagina {i + 1}"
-            clips: list[np.ndarray] = []
-            for start in range(0, len(sentences), 6):
+            texts = [s.text for s in sentences]
+            # sentences already voiced before an interruption are kept on disk and reused
+            clips = self._load_partial(pid, i, voice.id, texts)
+            done += len(clips)
+            for start in range(len(clips), len(sentences), BATCH):
                 self._check_cancel(pid)
-                batch = sentences[start : start + 6]
-                self._progress("speaking", label, done / total, live=batch[0].text, page=i)
-                clips.extend(self._synth_checked([s.text for s in batch], lang, voice, verify))
+                batch = texts[start : start + BATCH]
+                self._progress("speaking", label, done / total, live=batch[0], page=i)
+                new = self._synth_checked(batch, lang, voice, verify)
+                self._save_partial(pid, i, start, new)
+                clips.extend(new)
                 done += len(batch)
-            self._save_page_audio(project, i, sentences, clips)
+            self._save_page_audio(project, i, sentences, clips, voice.id)
+            shutil.rmtree(self._partial_dir(pid, i), ignore_errors=True)
             project = self.store.load(pid)
         self._progress("speaking", "Fatto", 1.0)
+        self._finish(pid)
+
+    def _finish(self, pid: str) -> None:
+        project = self.store.load(pid)
         narrated = [p for p in project["pages"] if not p.get("skip")]
         complete = all(p.get("audio") or not p["script"].strip() for p in narrated)
         complete = complete and all(p["script"] for p in narrated)
+        if complete:  # sentence checkpoints of abandoned attempts are no longer useful
+            shutil.rmtree(self.store.cache_dir(pid) / "partial", ignore_errors=True)
         self._set_status(pid, "ready" if complete else "partial", None)
+
+    # -- sentence checkpoints: a page is voiced in batches; each batch is kept until the page is done
+    def _partial_dir(self, pid: str, i: int):
+        return self.store.cache_dir(pid) / "partial" / f"page_{i + 1:03d}"
+
+    def _load_partial(self, pid: str, i: int, voice_id: str, texts: list[str]) -> list[np.ndarray]:
+        folder = self._partial_dir(pid, i)
+        manifest = folder / "manifest.json"
+        meta = {"voice": voice_id, "texts": texts}
+        clips: list[np.ndarray] = []
+        try:
+            saved = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            saved = None
+        if saved and saved.get("voice") == voice_id:
+            old = saved.get("texts") or []
+            for k, text in enumerate(texts):
+                f = folder / f"{k:03d}.npy"
+                if k >= len(old) or old[k] != text or not f.exists():
+                    break
+                try:
+                    clips.append(np.load(f))
+                except (OSError, ValueError):
+                    break
+            if saved.get("sr"):
+                self.engine.sample_rate = int(saved["sr"])
+        if not clips:
+            shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir(parents=True, exist_ok=True)
+        for f in folder.glob("*.npy"):  # drop anything past the reusable prefix
+            if int(f.stem) >= len(clips):
+                f.unlink(missing_ok=True)
+        meta["sr"] = self.engine.sample_rate
+        manifest.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        if clips:
+            log.info("page %d: reusing %d/%d sentences voiced before the interruption", i + 1, len(clips), len(texts))
+        return clips
+
+    def _save_partial(self, pid: str, i: int, start: int, clips: list[np.ndarray]) -> None:
+        folder = self._partial_dir(pid, i)
+        manifest = folder / "manifest.json"
+        try:
+            meta = json.loads(manifest.read_text(encoding="utf-8"))
+            meta["sr"] = self.engine.sample_rate
+            manifest.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        except (OSError, ValueError):
+            return
+        for k, clip in enumerate(clips):
+            np.save(folder / f"{start + k:03d}.npy", clip.astype(np.float32))
 
     def _synth_checked(self, texts: list[str], lang: str, voice: Voice, verify: bool) -> list[np.ndarray]:
         clips = self.engine.synthesize(texts, lang, voice)
         sr = self.engine.sample_rate
         scores = self._score(texts, clips, sr, lang, verify)
         for attempt in range(2):
+            self._check_cancel()
             bad = [k for k, s in enumerate(scores) if s < MIN_SIMILARITY]
             if not bad:
                 break
@@ -422,7 +585,7 @@ class Worker:
             scores = [min(s, similarity(t, h, lang)) for s, t, h in zip(scores, texts, heard)]
         return scores
 
-    def _save_page_audio(self, project: Project, i: int, sentences, clips: list[np.ndarray]) -> None:
+    def _save_page_audio(self, project: Project, i: int, sentences, clips: list[np.ndarray], voice_id: str) -> None:
         pid = project["id"]
         sr = self.engine.sample_rate
         parts = [silence(LEAD_IN, sr)]
@@ -449,6 +612,7 @@ class Worker:
             page["audio"] = name if clips else None
             page["duration"] = duration
             page["status"] = "voiced"
+            page["voice"] = voice_id
             page["version"] = page.get("version", 0) + 1
 
         self.store.update(pid, apply)

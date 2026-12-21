@@ -58,6 +58,7 @@ export interface Project {
   outline: Outline | null
   duration: number
   last_position: { page: number; time: number }
+  paused?: 'closed' | null
   pages: Page[]
 }
 
@@ -79,6 +80,7 @@ export interface Summary {
   outlined?: boolean
   options: Options
   last_position: { page: number; time: number }
+  paused?: 'closed' | null
 }
 
 export interface ActiveJob {
@@ -89,6 +91,7 @@ export interface ActiveJob {
   progress: number
   live: string
   page: number | null
+  stopping?: boolean
 }
 
 export interface WorkerState {

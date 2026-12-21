@@ -70,7 +70,10 @@ class Ollama:
         think: bool | None = None,
         on_token: Callable[[str], None] | None = None,
         keep_alive: str | int = "10m",
+        should_stop: Callable[[], bool] | None = None,
     ) -> str:
+        """Stream a reply. If should_stop() turns true the stream is closed (Ollama then stops generating)
+        and the text so far is returned: the caller checks why."""
         payload: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -89,6 +92,8 @@ class Ollama:
                     r.read()
                     raise OllamaError(_error_text(r))
                 for chunk in _iter_json_lines(r.iter_lines()):
+                    if should_stop and should_stop():
+                        break
                     if "error" in chunk:
                         raise OllamaError(chunk["error"])
                     piece = (chunk.get("message") or {}).get("content") or ""
@@ -99,6 +104,21 @@ class Ollama:
                     if chunk.get("done"):
                         break
         return "".join(parts)
+
+    def loaded_models(self) -> list[str]:
+        """Models Ollama currently holds in memory."""
+        try:
+            with self._client(5.0) as c:
+                r = c.get("/api/ps")
+                r.raise_for_status()
+                return [m["name"] for m in r.json().get("models", [])]
+        except (httpx.HTTPError, ValueError, KeyError):
+            return []
+
+    def unload_all(self) -> None:
+        """Free the GPU of every model Ollama is keeping warm (only those: unloading loads nothing)."""
+        for name in self.loaded_models():
+            self.unload(name)
 
     def unload(self, model: str) -> None:
         try:

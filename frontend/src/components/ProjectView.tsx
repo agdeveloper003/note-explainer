@@ -489,6 +489,8 @@ function StatusCard({
   refresh: () => void
 }) {
   const status = project.status
+  const [stopRequested, setStopRequested] = useState(false)
+  const stopping = stopRequested || !!active?.stopping
   if (status === 'error' || status === 'cancelled' || status === 'partial') {
     return (
       <div className={cx('status-card', status === 'error' && 'error')}>
@@ -496,13 +498,16 @@ function StatusCard({
           {status === 'error'
             ? tServer(project.error ?? '')
             : status === 'cancelled'
-              ? t('Hai interrotto la generazione.')
+              ? project.paused === 'closed'
+                ? t('L’app è stata chiusa mentre lavoravo. Quello che era pronto è salvato: riprendi da lì.')
+                : t('Hai interrotto la generazione. Quello che era pronto è salvato: puoi riprendere da lì.')
               : t('Alcune pagine non hanno ancora l’audio.')}
         </p>
         <div>
           <button
             className="btn btn-primary btn-sm"
             onClick={async () => {
+              setStopRequested(false)
               await api.resume(project.id)
               refresh()
             }}
@@ -523,7 +528,7 @@ function StatusCard({
     { key: 'writing', label: t('Copione'), icon: <PenLine size={13} /> },
     { key: 'speaking', label: t('Voce'), icon: <AudioLines size={13} /> },
   ]
-  const detail = tServer(active?.detail ?? '') || (queued || status === 'queued' ? t('In coda, parte appena finisce il lavoro in corso') : '…')
+  const detail = stopping ? t('Mi fermo e salvo il lavoro fatto…') : tServer(active?.detail ?? '') || (queued || status === 'queued' ? t('In coda, parte appena finisce il lavoro in corso') : '…')
   const indeterminate = !active || active.stage === 'reading' || (active.stage === 'writing' && active.page === null)
   const percent = indeterminate ? null : Math.round((active?.progress ?? 0) * 100)
 
@@ -545,12 +550,14 @@ function StatusCard({
         {percent !== null && <span className="status-pct">{percent}%</span>}
         <button
           className="btn btn-ghost btn-sm"
+          disabled={stopping}
           onClick={async () => {
+            setStopRequested(true)
             await api.cancel(project.id)
             refresh()
           }}
         >
-          <X size={14} /> {t('Interrompi')}
+          {stopping ? <span className="spinner" style={{ width: 13, height: 13 }} /> : <X size={14} />} {t('Interrompi')}
         </button>
       </div>
       <div className={cx('bar', indeterminate && 'indeterminate')}>
