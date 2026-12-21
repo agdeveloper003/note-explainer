@@ -16,15 +16,16 @@ Runs 100% on your computer. No account, no cloud, no upload.
 ## Why
 
 Text-to-speech readers sound flat and stumble on formulas. Podcast generators sound great but summarize and generalize, so you can't follow along with your notes.
-Note Explainer sits in between. It goes through **your** notes in order, the way a person would. By default it tells them like a calm podcast episode you can follow without looking: diagrams and formulas are described in words. If you'd rather keep the PDF open, switch on *Seguo il PDF* and it will point you around the page: *"look at the box in the middle"*, *"the dashed line is the secant"*.
+Note Explainer sits in between. It goes through **your** notes in order, the way a person would. By default it tells them like a calm podcast episode you can follow without looking: diagrams and formulas are described in words. If you'd rather keep the PDF open, switch on *I follow the PDF while listening* and it will point you around the page: *"look at the box in the middle"*, *"the dashed line is the secant"*.
 
 ## Features
 
+- **You decide what gets narrated.** Dropping a PDF doesn't start anything. You see every page first: the cover, table of contents and front matter are already left out, and you can click any page in or out (<kbd>Shift</kbd>-click for a range). Then pick style and voice, add notes for the narrator, and press *Start*.
 - **A script written for the ear.** A local LLM reads every page, both the text and the image of the page, so it sees diagrams and boxes. It then writes a narration that follows the notes in order. It doesn't summarize or skip.
 - **Three styles.**
-  - *Spiegazione*: explains like a friend, with examples.
-  - *Lettura guidata*: stays close to the text and reads formulas in words.
-  - *Ripasso*: a brisk review of the key points.
+  - *Explanation*: explains like a friend, with examples.
+  - *Guided reading*: stays close to the text and reads formulas in words.
+  - *Review*: a brisk review of the key points.
 - **Two ways to listen.** A self-contained audio story (default), or a guided walk through the PDF you have open.
 - **Your own instructions.** Before generating, tell the narrator what you want, for example *"go slowly through the proofs"* or *"skip the exercises"*. You can rewrite the whole script later with new instructions.
 - **A natural, calm voice.** Eight built-in narrators (four Italian, including a neutral assistant-style voice, and four English) with an unhurried, audiobook-like delivery, synthesized with Qwen3-TTS voice cloning.
@@ -38,10 +39,14 @@ Note Explainer sits in between. It goes through **your** notes in order, the way
   - Edit a page's script and only that page is voiced again.
   - Rewrite a single page, or the whole script with new style and instructions.
   - Switch voice for the whole document.
-- **Export** the whole document as one MP3 plus its script.
-- Light and dark theme, keyboard shortcuts (<kbd>Space</kbd>, <kbd>←</kbd>/<kbd>→</kbd>, <kbd>PgUp</kbd>/<kbd>PgDn</kbd>).
+  - Leave a page out, or bring a skipped one back, even after the script is written.
+- **Export and import.** Save the audio as one MP3, or the whole document (PDF, script and audio) as a `.zip` that anyone can open again with *Import*.
+- **Progress at a glance.** Each document shows reading, script and voice progress with percentages.
+- English and Italian interface, light and dark theme, keyboard shortcuts (<kbd>Space</kbd>, <kbd>←</kbd>/<kbd>→</kbd>, <kbd>PgUp</kbd>/<kbd>PgDn</kbd>).
 
-<img src="docs/screenshots/library.png" alt="Library with the drop zone, style and voice pickers" width="49%"> <img src="docs/screenshots/project-dark.png" alt="Dark theme" width="49%">
+<img src="docs/screenshots/draft.png" alt="Choosing the pages to narrate: cover and table of contents are already left out" width="100%">
+
+<img src="docs/screenshots/library.png" alt="Home: drop zone, settings and your notes with per-phase progress" width="49%"> <img src="docs/screenshots/project-dark.png" alt="Dark theme" width="49%">
 
 ## How it works
 
@@ -112,7 +117,6 @@ Everything is in `Documents\Note Explainer`. Set `NOTE_EXPLAINER_HOME` to use an
 | | |
 |---|---|
 | `projects/` | one folder per PDF: the original file, scripts, audio, page images |
-| `exports/` | exported MP3s and scripts |
 | `voices/` | your own voices (see below) |
 | `settings.json`, `note-explainer.log` | settings and log |
 
@@ -136,7 +140,7 @@ Everything is in `Documents\Note Explainer`. Set `NOTE_EXPLAINER_HOME` to use an
 
 - Un modello linguistico locale legge ogni pagina, testo e immagine, quindi vede anche schemi e riquadri. Poi scrive un copione che segue gli appunti nell'ordine, senza riassumere né generalizzare.
 - Di base è un racconto pacato, come una puntata di podcast, da ascoltare anche senza guardare. Se tieni il PDF aperto, attiva *Seguo il PDF* e ti indica dove guardare.
-- Prima di generare puoi dare le tue indicazioni al narratore, per esempio "spiega con calma le dimostrazioni".
+- Trascinare un PDF non avvia niente: prima vedi tutte le pagine, con copertina, indice e premesse già escluse, scegli quali raccontare, lo stile, la voce e le tue indicazioni al narratore (per esempio "spiega con calma le dimostrazioni"), poi premi *Avvia*.
 - Tre stili:
   - **Spiegazione**: come un amico, con esempi;
   - **Lettura guidata**: fedele al testo;
@@ -148,7 +152,9 @@ Everything is in `Documents\Note Explainer`. Set `NOTE_EXPLAINER_HOME` to use an
   - modificare il copione;
   - riscrivere una pagina;
   - cambiare voce;
-  - esportare tutto in MP3.
+  - escludere o riprendere singole pagine;
+  - esportare l'audio in MP3, o tutto il documento in un `.zip` da riaprire con *Importa*.
+- Interfaccia in italiano e inglese, tema chiaro e scuro; ogni documento mostra l'avanzamento di lettura, copione e voce.
 
 **Installazione (Windows):** scarica lo zip dalle [Release](../../releases/latest), estrailo e fai doppio clic su **`Installa Note Explainer.cmd`**. Al primo avvio l'app scarica i modelli, circa 14 GB.
 Serve una GPU NVIDIA, consigliati 12 GB di VRAM o più, e [Ollama](https://ollama.com).
