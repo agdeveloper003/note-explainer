@@ -1,6 +1,6 @@
 [project]
 name = "note-explainer"
-version = "0.1.0"
+version = "0.1.1"
 description = "Turn PDF study notes into a warm, spoken explanation, like a friend walking you through the lecture. Runs 100% locally."
 readme = "README.md"
 requires-python = ">=3.11,<3.13"
